@@ -545,11 +545,20 @@ fn connection_failures_exit_3() {
         &dir.path("b.json"),
     ]);
     assert_eq!(code(&output), 3);
-    // Windows retries refused loopback connections until the connect
-    // timeout; other platforms refuse at once.
+    // Windows may retry a refused loopback connection until the connect
+    // timeout, so a sample fails either way; other platforms refuse at once.
     let out = stdout(&output);
+    assert!(out.contains("2 of 2 sample(s) failed:"), "{out}");
+    let errors: Vec<&str> = out
+        .lines()
+        .filter(|l| l.starts_with("        ") && l.contains("x "))
+        .collect();
+    assert!(!errors.is_empty(), "{out}");
     assert!(
-        out.contains("2x connection failed") || out.contains("2x connect timed out after 2000 ms"),
+        errors
+            .iter()
+            .all(|l| l.contains("connection failed")
+                || l.contains("connect timed out after 2000 ms")),
         "{out}"
     );
 }
