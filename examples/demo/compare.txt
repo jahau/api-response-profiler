@@ -1,0 +1,39 @@
+Baseline:  v1  http://127.0.0.1:8701/  2026-12-09T20:15:30Z  15 sample(s) + 2 warmup
+Candidate: v2  http://127.0.0.1:8702/  2026-12-09T20:15:31Z  15 sample(s) + 2 warmup
+
+OK  health  GET /api/health
+  status     200
+  size       37 B -> 37 B (+0 B, +0.0%)
+  median     0.8 ms -> 0.7 ms (+0.0 ms, -3.8%)
+  p95        0.9 ms -> 0.9 ms (+0.1 ms, +9.8%)
+  structure  unchanged
+
+REGRESSION  order  GET /api/orders/42
+  status     200
+  size       103 B -> 103 B (+0 B, +0.0%)
+  median     0.8 ms -> 41.8 ms (+41.0 ms, +5227.7%)  <- regression
+  p95        1.1 ms -> 42.8 ms (+41.7 ms, +3650.5%)
+  structure  unchanged
+  regressions:
+    - median time +5227.7% (+41.0 ms) exceeds the +50% and +10 ms limits
+
+REGRESSION  users  GET /api/users
+  status     200
+  size       201 B -> 290 B (+89 B, +44.3%)  <- regression
+  median     0.7 ms -> 0.8 ms (+0.0 ms, +5.0%)
+  p95        0.9 ms -> 1.0 ms (+0.2 ms, +21.4%)
+  structure  4 added, 1 removed, 1 type change(s)
+    + $.next_cursor         null
+    - $.users[].active      boolean
+    ~ $.users[].id          number -> string
+    + $.users[].last_login  null|string
+    + $.users[].roles       array
+    + $.users[].roles[]     string
+  regressions:
+    - 1 field path(s) removed
+    - 1 field type change(s)
+    - median size +44.3% exceeds the +10% limit
+
+Summary: 1 ok, 2 regression(s), 0 failed, 0 new, 0 missing
+Exit status 1: at least one endpoint regressed beyond its thresholds.
+Timing is wall-clock time measured by one client and is noisy; see "Timing limitations" in the README.

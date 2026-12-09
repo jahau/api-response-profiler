@@ -1,0 +1,8 @@
+{
+  "users": [
+    {"id": "u-1", "name": "Ada Lovelace", "email": "ada@example.com", "roles": ["admin"], "last_login": "2026-12-01T09:30:00Z"},
+    {"id": "u-2", "name": "Alan Turing", "email": "alan@example.com", "roles": [], "last_login": null}
+  ],
+  "total": 2,
+  "next_cursor": null
+}
