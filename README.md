@@ -136,11 +136,13 @@ The comparison reports, per endpoint:
 
 ## Installation
 
-Not yet released. Build from source with Rust 1.88 or newer:
+Build from source with Rust 1.88 or newer, from the latest release:
 
 ```console
-cargo install --locked --git https://github.com/jahau/api-response-profiler
+cargo install --locked --git https://github.com/jahau/api-response-profiler --tag v0.1.0
 ```
+
+Releases are source-only for now; each [release](https://github.com/jahau/api-response-profiler/releases) has a source archive with a `SHA256SUMS` file. Leave out `--tag` to build the latest commit on `main`.
 
 It is tested on Linux, Windows and macOS. TLS uses rustls with the operating system's certificate store (`rustls-platform-verifier`); no OpenSSL is needed.
 

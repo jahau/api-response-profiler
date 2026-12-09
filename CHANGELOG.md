@@ -1,8 +1,14 @@
 # Changelog
 
-## Unreleased
+All notable changes are documented here. The format follows
+[Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
+[Semantic Versioning](https://semver.org/). Snapshots have their own `schema_version`.
 
-First version, under review.
+## [Unreleased]
+
+## [0.1.0] - 2026-12-09
+
+First release.
 
 ### Measurement
 
@@ -28,3 +34,6 @@ First version, under review.
 
 - Runnable demo with two local mock versions (`cargo run --example demo_server`), committed snapshots and reports.
 - CI on Linux, Windows and macOS, MSRV 1.88 check, and `cargo deny` for licences and advisories.
+
+[Unreleased]: https://github.com/jahau/api-response-profiler/compare/v0.1.0...HEAD
+[0.1.0]: https://github.com/jahau/api-response-profiler/releases/tag/v0.1.0
