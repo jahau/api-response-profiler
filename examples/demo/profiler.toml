@@ -1,0 +1,36 @@
+# Demo config for the two local versions served by
+#   cargo run --example demo_server
+# The orders endpoint needs DEMO_API_TOKEN=demo-token-7f3a9c2e in the
+# environment; the token is referenced, never stored in this file.
+
+[targets]
+v1 = "http://127.0.0.1:8701"
+v2 = "http://127.0.0.1:8702"
+
+[settings]
+samples = 15
+warmup = 2
+connect_timeout_ms = 2000
+timeout_ms = 5000
+max_response_bytes = 1048576
+
+[headers]
+Accept = "application/json"
+
+[thresholds]
+size_increase_percent = 10
+timing_median_increase_percent = 50
+timing_min_delta_ms = 10
+
+[[endpoints]]
+name = "health"
+path = "/api/health"
+
+[[endpoints]]
+name = "users"
+path = "/api/users"
+
+[[endpoints]]
+name = "order"
+path = "/api/orders/42"
+headers = { Authorization = "Bearer ${DEMO_API_TOKEN}" }

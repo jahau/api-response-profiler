@@ -1,0 +1,189 @@
+{
+  "schema_version": 1,
+  "tool": "api-response-profiler",
+  "tool_version": "0.1.0",
+  "label": "v1",
+  "base_url": "http://127.0.0.1:8701/",
+  "created_at": "2026-12-09T20:15:30Z",
+  "settings": {
+    "samples": 15,
+    "warmup": 2,
+    "connect_timeout_ms": 2000,
+    "timeout_ms": 5000,
+    "max_response_bytes": 1048576,
+    "max_redirects": 0,
+    "tls_verification": true,
+    "bodies_stored": false
+  },
+  "endpoints": [
+    {
+      "name": "health",
+      "method": "GET",
+      "path": "/api/health",
+      "request_headers": [
+        "Accept"
+      ],
+      "samples": 15,
+      "ok_samples": 15,
+      "statuses": [
+        200
+      ],
+      "content_types": [
+        "application/json"
+      ],
+      "body_kinds": [
+        "json"
+      ],
+      "size_bytes": {
+        "min": 37,
+        "median": 37,
+        "max": 37
+      },
+      "timing_ms": {
+        "min": 0.715,
+        "median": 0.767,
+        "p95": 0.864,
+        "max": 0.864,
+        "ttfb_median": 0.759
+      },
+      "structure": {
+        "paths": {
+          "$": [
+            "object"
+          ],
+          "$.status": [
+            "string"
+          ],
+          "$.version": [
+            "string"
+          ]
+        },
+        "truncated": false
+      }
+    },
+    {
+      "name": "users",
+      "method": "GET",
+      "path": "/api/users",
+      "request_headers": [
+        "Accept"
+      ],
+      "samples": 15,
+      "ok_samples": 15,
+      "statuses": [
+        200
+      ],
+      "content_types": [
+        "application/json"
+      ],
+      "body_kinds": [
+        "json"
+      ],
+      "size_bytes": {
+        "min": 201,
+        "median": 201,
+        "max": 201
+      },
+      "timing_ms": {
+        "min": 0.678,
+        "median": 0.741,
+        "p95": 0.856,
+        "max": 0.856,
+        "ttfb_median": 0.732
+      },
+      "structure": {
+        "paths": {
+          "$": [
+            "object"
+          ],
+          "$.total": [
+            "number"
+          ],
+          "$.users": [
+            "array"
+          ],
+          "$.users[]": [
+            "object"
+          ],
+          "$.users[].active": [
+            "boolean"
+          ],
+          "$.users[].email": [
+            "string"
+          ],
+          "$.users[].id": [
+            "number"
+          ],
+          "$.users[].name": [
+            "string"
+          ]
+        },
+        "truncated": false
+      }
+    },
+    {
+      "name": "order",
+      "method": "GET",
+      "path": "/api/orders/42",
+      "request_headers": [
+        "Accept",
+        "Authorization"
+      ],
+      "samples": 15,
+      "ok_samples": 15,
+      "statuses": [
+        200
+      ],
+      "content_types": [
+        "application/json"
+      ],
+      "body_kinds": [
+        "json"
+      ],
+      "size_bytes": {
+        "min": 103,
+        "median": 103,
+        "max": 103
+      },
+      "timing_ms": {
+        "min": 0.728,
+        "median": 0.784,
+        "p95": 1.142,
+        "max": 1.142,
+        "ttfb_median": 0.775
+      },
+      "structure": {
+        "paths": {
+          "$": [
+            "object"
+          ],
+          "$.id": [
+            "number"
+          ],
+          "$.items": [
+            "array"
+          ],
+          "$.items[]": [
+            "object"
+          ],
+          "$.items[].price": [
+            "number"
+          ],
+          "$.items[].quantity": [
+            "number"
+          ],
+          "$.items[].sku": [
+            "string"
+          ],
+          "$.status": [
+            "string"
+          ],
+          "$.total": [
+            "number"
+          ]
+        },
+        "truncated": false
+      }
+    }
+  ]
+}
