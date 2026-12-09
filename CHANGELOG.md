@@ -1,0 +1,30 @@
+# Changelog
+
+## Unreleased
+
+First version, under review.
+
+### Measurement
+
+- `snapshot` measures explicitly configured endpoints and writes a versioned baseline (`schema_version` 1): status codes, content types, body kind, response size (min, median, max), timing (min, median, nearest-rank p95, max, median time to headers) over `samples` requests after `warmup` requests, and the JSON structure as paths with type sets.
+- Requests are bounded by a connect timeout, a total timeout that includes the body, and `max_response_bytes`, enforced while the body streams in. Redirects are off by default and, when enabled, followed within the same origin only. Environment proxies are ignored unless `use_env_proxy = true`.
+- TLS verification is always on unless `--insecure-skip-tls-verify` is given, which prints a warning and is recorded in snapshots and reports.
+
+### Comparison
+
+- `compare` measures a candidate (or reads a second snapshot with `--candidate`) and reports added, removed and type-changed JSON paths, status changes, body-kind changes, size and timing changes, sorted and byte-identical across runs.
+- Thresholds in `[thresholds]` and per endpoint: size increase and decrease percentages, timing median and p95 percentages, absolute floors, and switches for status changes and removed, added and type-changed fields. `"off"` disables a percentage check; `--ignore-timing` reports timing without failing on it.
+- Terminal, JSON and Markdown reports; `--write-json` and `--write-markdown` write extra formats from the same run.
+- Exit status `0` (no regression), `1` (regression beyond a threshold), `2` (usage, config or file error), `3` (request failures; takes precedence over `1`).
+- `plan` validates a config and lists the requests it would send without sending any.
+
+### Safety
+
+- Only `GET`, `HEAD` and `OPTIONS` are sent by default; `POST`, `PUT`, `PATCH` and `DELETE` need `allow_side_effects = true` on the endpoint and `--allow-side-effects`.
+- Header values can reference environment variables (`${NAME}`). Request header values and bodies are never written; sensitive header, query parameter and JSON key names are redacted, and every known secret value is scrubbed from all output, errors, reports and snapshots.
+- Response bodies are not stored unless `--store-bodies` is given; stored bodies have sensitive keys redacted.
+
+### Project
+
+- Runnable demo with two local mock versions (`cargo run --example demo_server`), committed snapshots and reports.
+- CI on Linux, Windows and macOS, MSRV 1.88 check, and `cargo deny` for licences and advisories.
