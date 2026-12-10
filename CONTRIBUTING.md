@@ -16,7 +16,7 @@ cargo clippy --locked --all-targets -- -D warnings
 cargo test --locked
 ```
 
-and, if you change dependencies, `cargo deny check` and update [docs/license-review.md](docs/license-review.md).
+and, if you change dependencies, `cargo deny check` and update [docs/license-review.md](docs/license-review.md). CI also generates the third-party notices for the release binaries with `cargo about generate` (configured in `about.toml`); if a crate's licence file changes, it may need a new clarification there.
 
 Guidelines:
 
