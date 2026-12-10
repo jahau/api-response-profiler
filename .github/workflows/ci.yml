@@ -49,10 +49,122 @@ jobs:
         with:
           command: check advisories bans licenses sources
 
+  build:
+    name: release build (${{ matrix.asset }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            asset: linux-x64
+            target: x86_64-unknown-linux-gnu
+            binary: api-response-profiler
+          - os: macos-latest
+            asset: macos-arm64
+            target: aarch64-apple-darwin
+            binary: api-response-profiler
+          - os: windows-latest
+            asset: windows-x64
+            target: x86_64-pc-windows-msvc
+            binary: api-response-profiler.exe
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    env:
+      TARGET: ${{ matrix.target }}
+      BINARY: target/release/${{ matrix.binary }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Check the runner's Rust host target
+        shell: bash
+        run: |
+          rustc -vV | grep -x "host: $TARGET"
+      - run: cargo build --locked --release
+      - name: Run the binary
+        shell: bash
+        run: |
+          version=$(sed -n 's/^version = "\([^"]*\)"$/\1/p' Cargo.toml | head -n 1)
+          test "$("$BINARY" --version)" = "api-response-profiler $version"
+      - name: Check that the C runtime is linked statically (no vcruntime140.dll needed)
+        if: runner.os == 'Windows'
+        shell: bash
+        run: |
+          if grep -qia 'vcruntime140' "$BINARY"; then
+            echo "::error::$BINARY imports vcruntime140.dll; check .cargo/config.toml"
+            exit 1
+          fi
+      - name: Show the newest glibc symbol version the binary needs
+        if: runner.os == 'Linux'
+        run: objdump -T "$BINARY" | grep -o 'GLIBC_[0-9.]*' | sort -uV | tail -n 1
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: api-response-profiler-${{ matrix.asset }}
+          path: ${{ env.BINARY }}
+          if-no-files-found: error
+          retention-days: 30
+
+  notices:
+    name: third-party licence notices (cargo-about)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: cargo install --locked cargo-about --version 0.9.3 --features cli
+      - name: Generate THIRD-PARTY-LICENSES.html
+        run: |
+          cargo about generate --locked --fail -o THIRD-PARTY-LICENSES.html about.hbs 2> cargo-about.log || { cat cargo-about.log; exit 1; }
+          cat cargo-about.log
+          # cargo-about only warns when a clarification in about.toml no longer matches.
+          if grep -q 'WARN' cargo-about.log; then echo "::error::cargo-about reported warnings"; exit 1; fi
+      - name: Check that the bundled AWS-LC notices are included
+        # Text from the aws-lc-sys and aws-lc-rs LICENSE files, not from about.hbs.
+        run: |
+          for marker in '<pre>AWS Libcrypto (AWS-LC)' 'Eric Young (eay@cryptsoft.com)' 'Stephan Mueller' \
+              '<pre>SPDX-License-Identifier: ISC AND (Apache-2.0 OR ISC)' '>aws-lc-sys 0.' '>aws-lc-rs 1.'; do
+            grep -qF "$marker" THIRD-PARTY-LICENSES.html || { echo "::error::missing: $marker"; exit 1; }
+          done
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: api-response-profiler-third-party-licenses
+          path: THIRD-PARTY-LICENSES.html
+          if-no-files-found: error
+          retention-days: 30
+
+  package:
+    name: package release archives
+    needs: [build, notices]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: api-response-profiler-*
+          path: artifacts
+      - run: bash scripts/package-release.sh artifacts dist
+      - name: Check the archives
+        run: |
+          version=$(sed -n 's/^version = "\([^"]*\)"$/\1/p' Cargo.toml | head -n 1)
+          tar -tvzf "dist/api-response-profiler-$version-macos-arm64.tar.gz"
+          unzip -Z "dist/api-response-profiler-$version-windows-x64.zip"
+          mkdir extracted
+          tar -xzf "dist/api-response-profiler-$version-linux-x64.tar.gz" -C extracted
+          ls -l "extracted/api-response-profiler-$version"
+          test "$("extracted/api-response-profiler-$version/api-response-profiler" --version)" = "api-response-profiler $version"
+      - name: Check that packaging is reproducible
+        run: |
+          bash scripts/package-release.sh artifacts dist-again
+          cmp dist/SHA256SUMS dist-again/SHA256SUMS
+
   ci:
     name: ci
     if: always()
-    needs: [test, msrv, dependencies]
+    needs: [test, msrv, dependencies, build, notices, package]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:

@@ -1,1 +1,5 @@
 /target/
+# Release packaging (see scripts/package-release.sh)
+/artifacts/
+/dist/
+/THIRD-PARTY-LICENSES.html
