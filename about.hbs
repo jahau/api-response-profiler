@@ -1,0 +1,45 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>api-response-profiler: third-party licences</title>
+<style>
+  body { font-family: sans-serif; max-width: 860px; margin: 0 auto; padding: 0 1em; }
+  pre { white-space: pre-wrap; background: #f6f6f6; padding: 0.75em; border: 1px solid #ddd; }
+  @media (prefers-color-scheme: dark) {
+    body { background: #222; color: #eee; }
+    pre { background: #2c2c2c; border-color: #444; }
+    a { color: #8cf; }
+  }
+</style>
+</head>
+<body>
+<main>
+<h1>Third-party licences</h1>
+<p>The api-response-profiler binary includes the Rust crates listed below. Their licences and copyright notices are reproduced here, as their licences require for binary distribution. Where a crate offers a choice of licences, the notice for each licence used is included.</p>
+<p>The <code>aws-lc-sys</code> crate compiles the C library AWS-LC, which contains code from BoringSSL, OpenSSL, fiat-crypto, s2n-bignum, Jitter Entropy and other projects. Their notices are in the <code>aws-lc-sys</code> licence text below (the section that starts with "AWS Libcrypto (AWS-LC)").</p>
+<p>This file is generated with <a href="https://github.com/EmbarkStudios/cargo-about">cargo-about</a> from the project's <code>Cargo.lock</code>, <code>about.toml</code> and <code>about.hbs</code>.</p>
+
+<h2>Overview</h2>
+<ul>
+{{#each overview}}
+  <li>{{name}} ({{id}}): {{count}} crates</li>
+{{/each}}
+</ul>
+
+<h2>Licence texts</h2>
+{{#each licenses}}
+<section>
+<h3 id="licence-{{@index}}">{{name}} ({{id}})</h3>
+<p>Used by:</p>
+<ul>
+{{#each used_by}}
+  <li><a href="{{#if crate.repository}}{{crate.repository}}{{else}}https://crates.io/crates/{{crate.name}}{{/if}}">{{crate.name}} {{crate.version}}</a></li>
+{{/each}}
+</ul>
+<pre>{{text}}</pre>
+</section>
+{{/each}}
+</main>
+</body>
+</html>

@@ -1,0 +1,50 @@
+# cargo-about configuration: third-party licence notices for binary releases.
+# The accepted list matches deny.toml; see docs/license-review.md.
+
+# Only the targets that have release binaries.
+targets = [
+    "x86_64-unknown-linux-gnu",
+    "aarch64-apple-darwin",
+    "x86_64-pc-windows-msvc",
+]
+
+# Build scripts' own dependencies (cc, cmake, ...) are not linked into the binary.
+ignore-build-dependencies = true
+ignore-dev-dependencies = true
+
+accepted = [
+    "Apache-2.0",
+    "Apache-2.0 WITH LLVM-exception",
+    "BSD-3-Clause",
+    "CC0-1.0",
+    "CDLA-Permissive-2.0",
+    "ISC",
+    "MIT",
+    "MIT-0",
+    "Unicode-3.0",
+    "Unlicense",
+]
+
+# aws-lc-rs and aws-lc-sys ship one LICENSE file that combines several licences
+# and, for aws-lc-sys, the copyright notices of the bundled AWS-LC, BoringSSL,
+# OpenSSL, fiat-crypto, s2n-bignum, Jitter Entropy and other C code. cargo-about
+# cannot identify such a file by itself and would fall back to generic licence
+# texts without those notices, so the whole file is attached to every licence
+# of the crate. The checksum pins the reviewed file: if a new crate version
+# changes it, cargo-about only warns and drops the clarification, so CI checks
+# that the generated notices still contain the AWS-LC text (see ci.yml).
+[aws-lc-rs.clarify]
+license = "ISC AND (Apache-2.0 OR ISC)"
+
+[[aws-lc-rs.clarify.files]]
+path = "LICENSE"
+license = "ISC AND (Apache-2.0 OR ISC)"
+checksum = "b50b376e7d24a0598488b730c3034ffcd0b58dd36c0913a24b9903a3cfd04bf7"
+
+[aws-lc-sys.clarify]
+license = "ISC AND (Apache-2.0 OR ISC) AND Apache-2.0 AND MIT AND BSD-3-Clause AND (Apache-2.0 OR ISC OR MIT) AND (Apache-2.0 OR ISC OR MIT-0)"
+
+[[aws-lc-sys.clarify.files]]
+path = "LICENSE"
+license = "ISC AND (Apache-2.0 OR ISC) AND Apache-2.0 AND MIT AND BSD-3-Clause AND (Apache-2.0 OR ISC OR MIT) AND (Apache-2.0 OR ISC OR MIT-0)"
+checksum = "728536b4160e051f86d7c9c388f704866b3d512cd7df97ac3516c65279523c4e"
