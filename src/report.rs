@@ -8,6 +8,7 @@ use crate::compare::{
     Comparison, EndpointComparison, Metric, Verdict, signed_one_decimal, signed_percent,
 };
 use crate::config::Plan;
+use crate::exclude::RuleMatch;
 use crate::structure::StructureDiff;
 
 /// Structure entries listed per endpoint in terminal and Markdown reports;
@@ -107,6 +108,18 @@ fn structure_lines(diff: &StructureDiff) -> Vec<(char, String, String)> {
     lines
 }
 
+/// `2 baseline path(s), 1 candidate path(s)`, or `no matching path`.
+fn exclusion_counts(m: &RuleMatch) -> String {
+    if m.matched() {
+        format!(
+            "{} baseline path(s), {} candidate path(s)",
+            m.baseline_paths, m.candidate_paths
+        )
+    } else {
+        "no matching path".to_owned()
+    }
+}
+
 fn terminal_endpoint(out: &mut String, e: &EndpointComparison) {
     let _ = writeln!(
         out,
@@ -156,6 +169,12 @@ fn terminal_endpoint(out: &mut String, e: &EndpointComparison) {
                 "    ... {} more (see the JSON report)",
                 lines.len() - MAX_LISTED_PATHS
             );
+        }
+    }
+    if !e.excluded.is_empty() {
+        let _ = writeln!(out, "  excluded:");
+        for m in &e.excluded {
+            let _ = writeln!(out, "    - {}: {}", m.rule, exclusion_counts(m));
         }
     }
     for (title, items) in [
@@ -344,7 +363,11 @@ pub fn markdown(c: &Comparison) -> String {
             .as_ref()
             .map(structure_lines)
             .unwrap_or_default();
-        if e.errors.is_empty() && e.regressions.is_empty() && e.notes.is_empty() && lines.is_empty()
+        if e.errors.is_empty()
+            && e.regressions.is_empty()
+            && e.notes.is_empty()
+            && lines.is_empty()
+            && e.excluded.is_empty()
         {
             continue;
         }
@@ -379,6 +402,12 @@ pub fn markdown(c: &Comparison) -> String {
                     "\n{} more change(s) are listed in the JSON report.",
                     lines.len() - MAX_LISTED_PATHS
                 );
+            }
+        }
+        if !e.excluded.is_empty() {
+            let _ = writeln!(out, "\n| Exclusion rule | Excluded paths |\n| --- | --- |");
+            for m in &e.excluded {
+                let _ = writeln!(out, "| {} | {} |", code(&m.rule), exclusion_counts(m));
             }
         }
     }

@@ -13,6 +13,7 @@ use reqwest::header::{HeaderMap, HeaderName, HeaderValue};
 use reqwest::{Method, Url};
 use serde::Deserialize;
 
+use crate::exclude::{self, Rule};
 use crate::redact::Redactor;
 use crate::thresholds::{ThresholdOverrides, Thresholds};
 
@@ -32,6 +33,8 @@ pub struct ConfigFile {
     #[serde(default)]
     pub thresholds: ThresholdOverrides,
     #[serde(default)]
+    pub comparison: ComparisonFile,
+    #[serde(default)]
     pub redaction: RedactionFile,
     #[serde(default)]
     pub endpoints: Vec<EndpointFile>,
@@ -47,6 +50,15 @@ pub struct SettingsFile {
     pub max_response_bytes: Option<u64>,
     pub max_redirects: Option<u32>,
     pub use_env_proxy: Option<bool>,
+}
+
+#[derive(Debug, Default, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ComparisonFile {
+    /// JSON Pointers of structure paths that every endpoint's comparison
+    /// skips; see [`crate::exclude`].
+    #[serde(default)]
+    pub exclude: Vec<String>,
 }
 
 #[derive(Debug, Default, Deserialize)]
@@ -72,6 +84,9 @@ pub struct EndpointFile {
     pub allow_side_effects: bool,
     #[serde(default)]
     pub thresholds: ThresholdOverrides,
+    /// Exclusion rules for this endpoint, added to `[comparison] exclude`.
+    #[serde(default)]
+    pub exclude: Vec<String>,
 }
 
 fn default_method() -> String {
@@ -196,6 +211,7 @@ fn validate(config: &ConfigFile) -> Result<(), String> {
         .thresholds
         .validate()
         .map_err(|e| format!("thresholds: {e}"))?;
+    exclude::parse_list(&config.comparison.exclude, "comparison.exclude")?;
     if config.endpoints.is_empty() {
         return Err("no endpoints configured; add at least one [[endpoints]] table".into());
     }
@@ -240,6 +256,7 @@ fn validate(config: &ConfigFile) -> Result<(), String> {
             .thresholds
             .validate()
             .map_err(|e| format!("endpoint {name:?} thresholds: {e}"))?;
+        exclude::parse_list(&endpoint.exclude, &format!("endpoint {name:?} exclude"))?;
     }
     for (target, url) in &config.targets {
         if !url.contains("${") {
@@ -285,6 +302,26 @@ pub fn thresholds_for(config: Option<&ConfigFile>, endpoint: &str) -> Thresholds
         }
     }
     thresholds
+}
+
+/// Effective exclusion rules for an endpoint: `[comparison] exclude`, then
+/// the endpoint's own rules that are not already listed. Empty without a
+/// config.
+pub fn exclusions_for(config: Option<&ConfigFile>, endpoint: &str) -> Vec<Rule> {
+    let Some(config) = config else {
+        return Vec::new();
+    };
+    // Both lists were checked by `validate`.
+    let mut rules =
+        exclude::parse_list(&config.comparison.exclude, "comparison.exclude").unwrap_or_default();
+    if let Some(e) = config.endpoints.iter().find(|e| e.name == endpoint) {
+        for rule in exclude::parse_list(&e.exclude, "exclude").unwrap_or_default() {
+            if !rules.iter().any(|r| r.pointer == rule.pointer) {
+                rules.push(rule);
+            }
+        }
+    }
+    rules
 }
 
 pub fn is_safe_method(method: &Method) -> bool {
@@ -693,6 +730,72 @@ headers = { "Content-Type" = "application/json", "X-Session" = "literal-session-
         ];
         for (text, expected) in &cases {
             let err = parse_str(text).unwrap_err();
+            assert!(err.contains(expected), "{text:?}: {err}");
+        }
+    }
+
+    #[test]
+    fn exclusions_combine_global_and_endpoint_rules() {
+        let config = parse_str(
+            "[comparison]\nexclude = [\"/meta/generated_at\", \"/users/*/last_login\"]\n\
+             [[endpoints]]\nname = \"a\"\npath = \"/a\"\nexclude = [\"/sessions/*\", \"/meta/generated_at\"]\n\
+             [[endpoints]]\nname = \"b\"\npath = \"/b\"\n",
+        )
+        .unwrap();
+        let pointers = |name: &str| -> Vec<String> {
+            exclusions_for(Some(&config), name)
+                .into_iter()
+                .map(|r| r.pointer)
+                .collect()
+        };
+        assert_eq!(
+            pointers("a"),
+            vec!["/meta/generated_at", "/users/*/last_login", "/sessions/*"]
+        );
+        assert_eq!(
+            pointers("b"),
+            vec!["/meta/generated_at", "/users/*/last_login"]
+        );
+        assert!(exclusions_for(None, "a").is_empty());
+        // No [comparison] table: no rules, as before this option existed.
+        let plain = parse_str("[[endpoints]]\nname = \"a\"\npath = \"/a\"\n").unwrap();
+        assert!(exclusions_for(Some(&plain), "a").is_empty());
+    }
+
+    #[test]
+    fn malformed_exclusions_are_rejected() {
+        let endpoint = "[[endpoints]]\nname = \"a\"\npath = \"/x\"\n";
+        for (text, expected) in [
+            (
+                format!("[comparison]\nexclude = [\"meta\"]\n{endpoint}"),
+                "comparison.exclude[0] \"meta\": a JSON Pointer must start with '/'",
+            ),
+            (
+                format!("[comparison]\nexclude = [\"/a\", \"/b~\"]\n{endpoint}"),
+                "comparison.exclude[1]",
+            ),
+            (
+                format!("[comparison]\nexclude = \"/a\"\n{endpoint}"),
+                "invalid type",
+            ),
+            (
+                format!("[comparison]\nexclude = [1]\n{endpoint}"),
+                "invalid type",
+            ),
+            (
+                format!("[comparison]\nignore = [\"/a\"]\n{endpoint}"),
+                "unknown field",
+            ),
+            (
+                format!("{endpoint}exclude = [\"\"]\n"),
+                "endpoint \"a\" exclude[0] \"\": an empty pointer",
+            ),
+            (
+                format!("{endpoint}exclude = [\"/a\", \"/a\"]\n"),
+                "duplicate rule",
+            ),
+        ] {
+            let err = parse_str(&text).unwrap_err();
             assert!(err.contains(expected), "{text:?}: {err}");
         }
     }

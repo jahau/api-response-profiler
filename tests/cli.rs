@@ -859,6 +859,164 @@ fn regressions_follow_configured_thresholds() {
     );
 }
 
+// ---------------------------------------------------------------- exclusions
+
+#[test]
+fn demo_with_exclusions_matches_the_committed_output() {
+    let args = [
+        "compare",
+        "--baseline",
+        "examples/demo/baseline-v1.json",
+        "--candidate",
+        "examples/demo/baseline-v2.json",
+        "--config",
+        "examples/demo/profiler-exclusions.toml",
+    ];
+    let output = run(&args);
+    assert_eq!(code(&output), 1, "{}", stderr(&output));
+    assert_eq!(
+        stdout(&output),
+        read_normalized("examples/demo/compare-exclusions.txt")
+    );
+    // Without rules the JSON report has no "excluded" key at all, so
+    // existing consumers see exactly the output they saw before.
+    let plain = stdout(&run(&[&DEMO_COMPARE[..], &["json"]].concat()));
+    assert!(!plain.contains("\"excluded\""), "{plain}");
+    let json: Value =
+        serde_json::from_slice(&run(&[&args[..], &["--format", "json"]].concat()).stdout).unwrap();
+    let users = json["endpoints"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|e| e["name"] == "users")
+        .unwrap();
+    assert_eq!(users["excluded"][0]["rule"], "/users/*/last_login");
+    assert_eq!(users["excluded"][0]["paths"][0], "$.users[].last_login");
+    assert!(json["endpoints"][0].get("excluded").is_none());
+}
+
+#[test]
+fn exclusions_remove_volatile_fields_from_both_sides_only() {
+    let base = Server::start(|_| {
+        Response::json(
+            r#"{"generated_at": "2026-12-01T00:00:00Z", "items": [{"id": 1, "created": "2026-11-30", "tags": {"k1": 1}}]}"#,
+        )
+    });
+    // Same size, so only structure can fail.
+    let cand = Server::start(|_| {
+        Response::json(
+            r#"{"generated_at": null                  , "items": [{"id": 1, "created": 1764460800  , "tags": {"k2": 1}}]}"#,
+        )
+    });
+    let dir = TempDir::new("exclusions");
+    let plain = dir.write("plain.toml", &format!("{QUICK}{}", endpoint("a", "/a")));
+    let rules = dir.write(
+        "rules.toml",
+        &format!(
+            "{QUICK}[comparison]\nexclude = [\"/generated_at\"]\n{}exclude = [\"/items/*/created\", \"/items/*/tags/*\", \"/items/0/id\"]\n",
+            endpoint("a", "/a")
+        ),
+    );
+    let (b, c) = (dir.path("b.json"), dir.path("c.json"));
+    for (url, out) in [(base.url(), &b), (cand.url(), &c)] {
+        let output = run(&["snapshot", "-c", &plain, "--base-url", &url, "-o", out]);
+        assert_eq!(code(&output), 0, "{}", stderr(&output));
+    }
+    let compare = |config: &str, format: &str| {
+        run(&[
+            "compare",
+            "--baseline",
+            &b,
+            "--candidate",
+            &c,
+            "-c",
+            config,
+            "--ignore-timing",
+            "--format",
+            format,
+        ])
+    };
+
+    let output = compare(&plain, "terminal");
+    assert_eq!(code(&output), 1, "{}", stdout(&output));
+    assert!(stdout(&output).contains("2 field type change(s)"));
+    assert!(stdout(&output).contains("1 field path(s) removed"));
+
+    let output = compare(&rules, "terminal");
+    assert_eq!(code(&output), 0, "{}", stdout(&output));
+    let text = stdout(&output);
+    for expected in [
+        "structure  unchanged",
+        "    - /generated_at: 1 baseline path(s), 1 candidate path(s)",
+        "    - /items/*/created: 1 baseline path(s), 1 candidate path(s)",
+        "    - /items/*/tags/*: 1 baseline path(s), 1 candidate path(s)",
+        "    - /items/0/id: no matching path",
+        "exclusion rule /items/0/id matched nothing: array indexes are not supported",
+    ] {
+        assert!(text.contains(expected), "{expected}\n{text}");
+    }
+    // Deterministic in every format, and the snapshots are not modified.
+    let before = (dir.read("b.json"), dir.read("c.json"));
+    for format in ["terminal", "json", "markdown"] {
+        assert_eq!(
+            compare(&rules, format).stdout,
+            compare(&rules, format).stdout,
+            "{format}"
+        );
+    }
+    assert_eq!((dir.read("b.json"), dir.read("c.json")), before);
+    let json: Value = serde_json::from_slice(&compare(&rules, "json").stdout).unwrap();
+    let e = &json["endpoints"][0];
+    assert_eq!(e["size_bytes"]["baseline"], e["size_bytes"]["candidate"]);
+    assert_eq!(
+        e["excluded"][2]["paths"],
+        serde_json::json!(["$.items[].tags.k1", "$.items[].tags.k2"])
+    );
+    let md = stdout(&compare(&rules, "markdown"));
+    assert!(
+        md.contains("| <code>/items/*/tags/*</code> | 1 baseline path(s), 1 candidate path(s) |"),
+        "{md}"
+    );
+}
+
+#[test]
+fn malformed_exclusion_rules_are_usage_errors() {
+    let dir = TempDir::new("bad-exclusions");
+    let base = "examples/demo/baseline-v1.json";
+    for (body, expected) in [
+        (
+            "[comparison]\nexclude = [\"users\"]\n".to_owned(),
+            "comparison.exclude[0] \"users\": a JSON Pointer must start with '/'",
+        ),
+        (
+            format!("{}exclude = [\"/a~2\"]\n", endpoint("a", "/a")),
+            "endpoint \"a\" exclude[0] \"/a~2\": '~' must be followed by 0",
+        ),
+        (
+            "[comparison]\nexclude = [\"/a\", \"/a\"]\n".to_owned(),
+            "duplicate rule",
+        ),
+    ] {
+        let mut text = body;
+        if !text.contains("[[endpoints]]") {
+            text.push_str(&endpoint("a", "/a"));
+        }
+        let config = dir.write("bad.toml", &text);
+        let output = run(&[
+            "compare",
+            "--baseline",
+            base,
+            "--candidate",
+            base,
+            "-c",
+            &config,
+        ]);
+        assert_eq!(code(&output), 2, "{text}");
+        assert!(stderr(&output).contains(expected), "{}", stderr(&output));
+        assert!(stdout(&output).is_empty());
+    }
+}
+
 // ---------------------------------------------------------------- safety
 
 #[test]
