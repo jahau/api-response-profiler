@@ -3,6 +3,7 @@
 use serde::Serialize;
 
 use crate::baseline::{Baseline, BodyKind, EndpointResult};
+use crate::exclude::{self, Rule, RuleMatch};
 use crate::structure::{self, StructureDiff};
 use crate::thresholds::{self, Thresholds};
 
@@ -99,6 +100,10 @@ pub struct EndpointComparison {
     pub timing_median_ms: Option<Metric>,
     pub timing_p95_ms: Option<Metric>,
     pub structure: Option<StructureDiff>,
+    /// How each configured exclusion rule matched; absent when no rules
+    /// apply or there was no structure to compare.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub excluded: Vec<RuleMatch>,
     pub regressions: Vec<String>,
     pub errors: Vec<String>,
     pub notes: Vec<String>,
@@ -151,6 +156,7 @@ fn compare_endpoint(
     base: &EndpointResult,
     cand: &EndpointResult,
     thresholds: &Thresholds,
+    rules: &[Rule],
     ignore_timing: bool,
 ) -> EndpointComparison {
     let mut out = EndpointComparison {
@@ -163,6 +169,7 @@ fn compare_endpoint(
         timing_median_ms: None,
         timing_p95_ms: None,
         structure: None,
+        excluded: Vec::new(),
         regressions: Vec::new(),
         errors: cand
             .errors
@@ -227,6 +234,17 @@ fn compare_endpoint(
     }
 
     if let (Some(b), Some(c)) = (&base.structure, &cand.structure) {
+        // Exclusions touch only the structures diffed here; sizes, timings
+        // and the snapshots themselves keep every path.
+        let (b, c, excluded) = exclude::exclude(b, c, rules);
+        for (rule, m) in rules.iter().zip(&excluded) {
+            if let Some(hint) = m.hint(rule) {
+                out.notes
+                    .push(format!("exclusion rule {} matched nothing: {hint}", m.rule));
+            }
+        }
+        out.excluded = excluded;
+        let (b, c) = (&b, &c);
         let diff = structure::diff(b, c);
         if !diff.removed.is_empty() && thresholds.fail_on_removed_fields {
             out.regressions
@@ -359,6 +377,7 @@ fn only_one_side(result: &EndpointResult, verdict: Verdict, note: &str) -> Endpo
         timing_median_ms: None,
         timing_p95_ms: None,
         structure: None,
+        excluded: Vec::new(),
         regressions: Vec::new(),
         errors: Vec::new(),
         notes: vec![note.to_owned()],
@@ -369,6 +388,7 @@ pub fn compare(
     baseline: &Baseline,
     candidate: &Baseline,
     thresholds_for: &dyn Fn(&str) -> Thresholds,
+    exclusions_for: &dyn Fn(&str) -> Vec<Rule>,
     ignore_timing: bool,
 ) -> Comparison {
     let mut endpoints = Vec::new();
@@ -378,6 +398,7 @@ pub fn compare(
                 base,
                 cand,
                 &thresholds_for(&cand.name),
+                &exclusions_for(&cand.name),
                 ignore_timing,
             )),
             None => {
@@ -520,10 +541,14 @@ mod tests {
         Thresholds::default()
     }
 
+    fn none(_: &str) -> Vec<Rule> {
+        Vec::new()
+    }
+
     #[test]
     fn identical_runs_are_ok() {
         let a = run(vec![endpoint("a", 100, 5.0, json!({"x": 1}))]);
-        let c = compare(&a, &a, &defaults, false);
+        let c = compare(&a, &a, &defaults, &none, false);
         assert_eq!(c.exit_code, EXIT_OK);
         assert_eq!(c.endpoints[0].verdict, Verdict::Ok);
     }
@@ -532,7 +557,7 @@ mod tests {
     fn size_timing_and_structure_regressions() {
         let base = run(vec![endpoint("a", 100, 5.0, json!({"x": 1, "y": "s"}))]);
         let cand = run(vec![endpoint("a", 111, 20.0, json!({"x": "1", "z": true}))]);
-        let c = compare(&base, &cand, &defaults, false);
+        let c = compare(&base, &cand, &defaults, &none, false);
         let e = &c.endpoints[0];
         assert_eq!(e.verdict, Verdict::Regression);
         assert_eq!(
@@ -547,9 +572,80 @@ mod tests {
         assert_eq!(c.exit_code, EXIT_REGRESSION);
 
         // Ignoring timing drops only the timing regression.
-        let c = compare(&base, &cand, &defaults, true);
+        let c = compare(&base, &cand, &defaults, &none, true);
         assert_eq!(c.endpoints[0].regressions.len(), 3);
         assert!(c.timing_ignored);
+    }
+
+    #[test]
+    fn exclusions_apply_to_both_sides_and_leave_size_and_timing_alone() {
+        let base = run(vec![endpoint(
+            "a",
+            100,
+            5.0,
+            json!({"id": 1, "meta": {"generated_at": "t", "request_id": "r"}}),
+        )]);
+        let cand = run(vec![endpoint(
+            "a",
+            150,
+            5.0,
+            json!({"id": 1, "meta": {"generated_at": null, "trace": "x"}}),
+        )]);
+        let rules = |_: &str| {
+            crate::exclude::parse_list(
+                &[
+                    "/meta/generated_at".to_owned(),
+                    "/meta/request_id".to_owned(),
+                    "/meta/trace".to_owned(),
+                    "/items/0".to_owned(),
+                ],
+                "exclude",
+            )
+            .unwrap()
+        };
+        // Without rules: a removed field and a type change.
+        let plain = compare(&base, &cand, &defaults, &none, true);
+        assert_eq!(
+            plain.endpoints[0].regressions,
+            vec![
+                "1 field path(s) removed",
+                "1 field type change(s)",
+                "median size +50.0% exceeds the +10% limit"
+            ]
+        );
+        assert!(plain.endpoints[0].excluded.is_empty());
+
+        let c = compare(&base, &cand, &defaults, &rules, true);
+        let e = &c.endpoints[0];
+        assert!(e.structure.as_ref().unwrap().is_empty());
+        // The size regression is untouched: exclusions never change sizes.
+        assert_eq!(
+            e.regressions,
+            vec!["median size +50.0% exceeds the +10% limit"]
+        );
+        assert_eq!(e.size_bytes.as_ref().unwrap().candidate, 150.0);
+        let counts: Vec<(&str, usize, usize)> = e
+            .excluded
+            .iter()
+            .map(|m| (m.rule.as_str(), m.baseline_paths, m.candidate_paths))
+            .collect();
+        assert_eq!(
+            counts,
+            vec![
+                ("/meta/generated_at", 1, 1),
+                ("/meta/request_id", 1, 0),
+                ("/meta/trace", 0, 1),
+                ("/items/0", 0, 0)
+            ]
+        );
+        assert_eq!(
+            e.notes,
+            vec![
+                "exclusion rule /items/0 matched nothing: array indexes are not supported; use * for array elements"
+            ]
+        );
+        // The inputs are not modified.
+        assert_eq!(base.endpoints[0].structure.as_ref().unwrap().paths.len(), 5);
     }
 
     #[test]
@@ -557,14 +653,17 @@ mod tests {
         let base = run(vec![endpoint("a", 100, 5.0, json!({"x": 1}))]);
         let cand = run(vec![endpoint("a", 110, 14.0, json!({"x": 1, "new": 1}))]);
         // +10% size is at the limit, +9 ms is under the 10 ms floor, added fields allowed.
-        assert_eq!(compare(&base, &cand, &defaults, false).exit_code, EXIT_OK);
+        assert_eq!(
+            compare(&base, &cand, &defaults, &none, false).exit_code,
+            EXIT_OK
+        );
         let strict = |_: &str| Thresholds {
             size_increase_percent: Some(5.0),
             timing_min_delta_ms: 1.0,
             fail_on_added_fields: true,
             ..Thresholds::default()
         };
-        let c = compare(&base, &cand, &strict, false);
+        let c = compare(&base, &cand, &strict, &none, false);
         assert_eq!(
             c.endpoints[0].regressions.len(),
             3,
@@ -576,7 +675,7 @@ mod tests {
             ..Thresholds::default()
         };
         let small = run(vec![endpoint("a", 50, 5.0, json!({"x": 1}))]);
-        let c = compare(&base, &small, &shrink, false);
+        let c = compare(&base, &small, &shrink, &none, false);
         assert_eq!(
             c.endpoints[0].regressions,
             vec!["median size -50.0% exceeds the -20% limit"]
@@ -596,7 +695,7 @@ mod tests {
             count: 2,
         }];
         let cand = run(vec![failing, endpoint("added", 1, 1.0, json!(1))]);
-        let c = compare(&base, &cand, &defaults, false);
+        let c = compare(&base, &cand, &defaults, &none, false);
         let verdicts: Vec<(&str, Verdict)> = c
             .endpoints
             .iter()
@@ -623,7 +722,7 @@ mod tests {
         cand_e.body_kinds = vec![BodyKind::InvalidJson];
         cand_e.json_error = Some("expected value at line 1 column 1".into());
         cand_e.structure = None;
-        let c = compare(&base, &run(vec![cand_e]), &defaults, false);
+        let c = compare(&base, &run(vec![cand_e]), &defaults, &none, false);
         let e = &c.endpoints[0];
         assert_eq!(
             e.regressions,
