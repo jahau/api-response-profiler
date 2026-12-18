@@ -6,6 +6,12 @@ All notable changes are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- Exclusion rules for fields that are expected to vary between runs: `[comparison] exclude` for every endpoint and `exclude` per endpoint, written as JSON Pointers (RFC 6901) where `*` matches any single array element or object member. Rules are applied to the baseline and candidate structures right before they are diffed; snapshots, sizes, timings and stored bodies are unchanged. Each list is limited to 100 rules of at most 512 bytes and 64 tokens; malformed and duplicate rules are configuration errors.
+- Reports show how many baseline and candidate paths each rule excluded and mark rules that matched nothing, with a hint when a rule uses an unsupported array index. The JSON report gains an `excluded` array per endpoint, with the excluded paths, only when rules apply; without rules every report is byte-identical to before.
+- Demo config `examples/demo/profiler-exclusions.toml` and its output `examples/demo/compare-exclusions.txt`.
+
 ## [0.1.0] - 2026-12-10
 
 First release.
