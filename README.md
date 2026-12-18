@@ -224,6 +224,9 @@ Authorization = "Bearer ${API_TOKEN}"   # ${NAME} reads an environment variable
 [redaction]
 names = ["tenant"]              # extra sensitive name fragments (see Security model)
 
+[comparison]
+exclude = ["/meta/generated_at"]   # JSON Pointers skipped by every endpoint's structure diff
+
 [thresholds]                    # defaults shown; per-endpoint overrides below
 size_increase_percent = 10      # a number, or "off"
 size_decrease_percent = "off"
@@ -240,6 +243,7 @@ fail_on_added_fields = false
 name = "list-users"             # unique; used to match baseline and candidate
 path = "/users?page=1"
 method = "GET"                  # GET, HEAD, OPTIONS; others need approval
+exclude = ["/users/*/last_login"]  # added to [comparison] exclude for this endpoint
 
 [[endpoints]]
 name = "search"
@@ -253,6 +257,44 @@ timing_median_increase_percent = 100
 ```
 
 A threshold is exceeded only when the change is larger than both the percentage and the absolute floor (`size_min_delta_bytes`, `timing_min_delta_ms`); a change exactly at a limit passes. A zero-byte baseline fails on any increase above the floor. Unknown keys are errors, so typos do not silently fall back to defaults.
+
+### Excluding volatile fields
+
+Some fields are expected to differ between runs: a timestamp that is `null` until something happens, a cursor that only appears when there is another page, objects keyed by generated IDs. Their presence or type changes from run to run and would show up as added, removed or type-changed paths. Exclusion rules tell the comparison to skip them.
+
+A rule is a [JSON Pointer](https://www.rfc-editor.org/rfc/rfc6901) with one extension:
+
+| Rule | Excludes |
+| --- | --- |
+| `/meta/generated_at` | `$.meta.generated_at` and everything below it |
+| `/users/*/last_login` | `last_login` in every element of the `users` array (`$.users[].last_login`) |
+| `/sessions/*` | every member of the `sessions` object, whatever its key, and everything below them; `$.sessions` itself is still compared |
+| `/a~1b/c~0d` | the member `c~d` of the member `a/b` (`~1` is `/`, `~0` is `~`) |
+
+- `*` as a whole token matches exactly one segment: any array element or any object member. It never matches several levels, and there is no other pattern syntax. `a*` is the literal key `a*`.
+- Array indexes (`/items/0`) are not supported, because the structure merges all elements of an array into one `[]` path. A rule with an index matches nothing and the report says so; use `*`.
+- A rule matches whole keys only: `/item` does not exclude `$.items`.
+- Rules in `[comparison] exclude` apply to every endpoint; an endpoint's `exclude` adds rules for that endpoint. Each list holds at most 100 rules of at most 512 bytes and 64 tokens. A malformed or duplicate rule is a configuration error (exit status `2`) that names the list, the position and the problem.
+
+Rules are applied to the stored structures of both the baseline and the candidate, right before they are diffed. They change nothing else: snapshots keep every path (so rules can be changed later without measuring again), and response sizes, timings, status codes and stored bodies are reported exactly as without rules. Without rules the comparison and every report format are unchanged.
+
+The report lists, per endpoint, how many baseline and candidate paths each rule excluded, and marks rules that matched nothing. The JSON report has an `excluded` array per endpoint with each rule, its counts and the excluded paths; the key is absent when no rules apply. The demo has an example: [`examples/demo/profiler-exclusions.toml`](examples/demo/profiler-exclusions.toml) excludes `last_login` and `next_cursor` from the users endpoint, and the real changes (the removed `active` field, the `id` type change, the new `roles` field) still fail the comparison ([output](examples/demo/compare-exclusions.txt)):
+
+```console
+$ api-response-profiler compare --baseline examples/demo/baseline-v1.json \
+    --candidate examples/demo/baseline-v2.json --config examples/demo/profiler-exclusions.toml
+...
+  structure  2 added, 1 removed, 1 type change(s)
+    - $.users[].active   boolean
+    ~ $.users[].id       number -> string
+    + $.users[].roles    array
+    + $.users[].roles[]  string
+  excluded:
+    - /users/*/last_login: 0 baseline path(s), 1 candidate path(s)
+    - /next_cursor: 0 baseline path(s), 1 candidate path(s)
+```
+
+Exclusions are a comparison setting, **not a redaction mechanism**: an excluded field is still requested, measured, counted in the response size, recorded in snapshots and, with `--store-bodies`, stored with its value. Use `[redaction] names` and environment variables for anything sensitive (see [Security model](#security-model)).
 
 ### In GitHub Actions
 
@@ -289,6 +331,7 @@ jobs:
 - **TLS verification is always on**, using the operating system's trust store. `--insecure-skip-tls-verify` (command line only, not configurable in the file) disables it with a warning on every run, and the snapshot and reports record it.
 - **Redaction.** Request header values and request bodies are never written anywhere. URLs are shown without user info and with the values of sensitive query parameters replaced by `[REDACTED]`. Header, query parameter and JSON key names are sensitive when they are `Authorization`, `Proxy-Authorization`, `Cookie` or `Set-Cookie`, or contain `auth`, `token`, `secret`, `password`, `passwd`, `key`, `session`, `cookie`, `credential`, `signature`, `private` or a fragment from `[redaction] names`. As a final safety net, every value of a sensitive header, every value substituted from an environment variable and every URL credential is registered as a secret and scrubbed from all standard output, standard error, reports and snapshots (secrets shorter than 4 characters are not scrubbed from free text, but are still never written directly). Config parse errors give a line and column but never quote the file. Literal credentials in the config file produce a warning recommending `${ENV_VAR}`.
 - **No response bodies by default.** Snapshots hold structure (paths and types), sizes, status codes, content types and timing only. `--store-bodies` stores the first response body per endpoint, with values under sensitive keys replaced; bodies can still contain personal or confidential data, so a warning is printed.
+- **Exclusions are not redaction.** Exclusion rules only skip paths in the structure comparison; excluded fields are still measured and stored as before.
 - **Terminal safety.** Control characters from servers or config files are written as visible `\u{..}` escapes in terminal and Markdown output; Markdown output escapes table and markup characters.
 
 The tests check that none of several planted secrets (bearer token from an environment variable, cookie, API key header, custom header matched by `[redaction] names`, query parameter) appears in any output, error message, report or snapshot, including when the server echoes them back in its response. See [SECURITY.md](SECURITY.md) to report a vulnerability.
@@ -309,7 +352,7 @@ Recommendations: use relative thresholds (percentages) together with an absolute
 ## Known limitations
 
 - **No schema inference beyond types.** Paths that are present in some array elements but not others, string formats, enums, and value ranges are not distinguished. Integers and floating-point numbers are both `number`.
-- **Dynamic keys** (objects keyed by IDs or dates) produce one path per key and show up as added or removed paths. There is no option to collapse them yet.
+- **Dynamic keys** (objects keyed by IDs or dates) produce one path per key and show up as added or removed paths. They can be left out of the comparison with an exclusion rule such as `/sessions/*` (see [Excluding volatile fields](#excluding-volatile-fields)), but not collapsed into one compared path.
 - **Limits**: structures are cut at 64 levels of nesting and 10,000 distinct paths per endpoint (the report notes this); documents nested deeper than 128 levels are reported as invalid JSON by the parser.
 - **Empty arrays** hide element structure; affected paths are listed as not comparable rather than removed.
 - **One response per request.** No authentication flows (log-in, token refresh), cookie jars, request chaining, or variables taken from responses.
@@ -338,7 +381,7 @@ cargo deny check            # licences, advisories, sources (needs cargo-deny)
 cargo about generate --locked --fail -o THIRD-PARTY-LICENSES.html about.hbs   # notices (needs cargo-about 0.9, feature cli)
 ```
 
-Unit tests cover structure extraction and diffs, threshold arithmetic (including boundaries and zero baselines), statistics, redaction, config validation and rendering. End-to-end tests run the CLI against small in-process HTTP servers bound to 127.0.0.1 ([`tests/support`](tests/support/mod.rs)); no test uses the external network. They cover timeouts (slow headers and slow bodies), invalid and non-JSON bodies, responses over the size limit (with and without `Content-Length`) and large responses under it, schema changes, redirects, side-effect approval, body storage, every exit status, byte-identical reports across runs, the README demo, and the absence of secrets from all output. CI runs fmt, clippy and the tests on Linux, Windows and macOS, checks the minimum supported Rust version (1.88) and runs `cargo deny`.
+Unit tests cover structure extraction and diffs, threshold arithmetic (including boundaries and zero baselines), statistics, redaction, config validation, exclusion rules (pointer parsing, escaping, wildcards, nested fields and arrays, unmatched rules) and rendering. End-to-end tests run the CLI against small in-process HTTP servers bound to 127.0.0.1 ([`tests/support`](tests/support/mod.rs)); no test uses the external network. They cover timeouts (slow headers and slow bodies), invalid and non-JSON bodies, responses over the size limit (with and without `Content-Length`) and large responses under it, schema changes, exclusion rules and malformed rule configs, redirects, side-effect approval, body storage, every exit status, byte-identical reports across runs, the README demo, and the absence of secrets from all output. CI runs fmt, clippy and the tests on Linux, Windows and macOS, checks the minimum supported Rust version (1.88) and runs `cargo deny`.
 
 ## License
 

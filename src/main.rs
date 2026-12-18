@@ -7,6 +7,7 @@ use clap::{Args, Parser, Subcommand, ValueEnum};
 mod baseline;
 mod compare;
 mod config;
+mod exclude;
 mod measure;
 mod redact;
 mod report;
@@ -282,6 +283,7 @@ fn compare(args: CompareArgs, redactor: &mut Redactor) -> Result<u8, Failure> {
         &base,
         &candidate,
         &|name| config::thresholds_for(config.as_ref(), name),
+        &|name| config::exclusions_for(config.as_ref(), name),
         args.ignore_timing,
     );
     if let Some(path) = &args.write_json {
