@@ -1,5 +1,9 @@
 # api-response-profiler
 
+[![CI](https://github.com/jahau/api-response-profiler/actions/workflows/ci.yml/badge.svg)](https://github.com/jahau/api-response-profiler/actions/workflows/ci.yml)
+[![Release](https://img.shields.io/github/v/release/jahau/api-response-profiler)](https://github.com/jahau/api-response-profiler/releases)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+
 A Rust CLI that compares HTTP API responses between two versions of an application: response size, timing and JSON structure (added, removed and type-changed fields), checked against configurable regression thresholds, with versioned baseline snapshots, terminal, JSON and Markdown reports, and CI-friendly exit codes.
 
 It only sends the requests listed in a config file, only uses read-only methods unless you explicitly approve others, redacts credentials from every output, and never stores response bodies unless asked to. See [Relationship to existing tools](#relationship-to-existing-tools) for how it differs from other API diff tools.
