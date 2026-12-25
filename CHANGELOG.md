@@ -6,6 +6,8 @@ All notable changes are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-25
+
 ### Added
 
 - Exclusion rules for fields that are expected to vary between runs: `[comparison] exclude` for every endpoint and `exclude` per endpoint, written as JSON Pointers (RFC 6901) where `*` matches any single array element or object member. Rules are applied to the baseline and candidate structures right before they are diffed; snapshots, sizes, timings and stored bodies are unchanged. Each list is limited to 100 rules of at most 512 bytes and 64 tokens; malformed and duplicate rules are configuration errors.
@@ -42,5 +44,6 @@ First release.
 - CI on Linux, Windows and macOS, MSRV 1.88 check, and `cargo deny` for licences and advisories.
 - Prebuilt, unsigned binaries for Linux x86-64, macOS arm64 and Windows x86-64 (`api-response-profiler-0.1.0-linux-x64.tar.gz`, `-macos-arm64.tar.gz`, `-windows-x64.zip`), built by CI with `cargo build --locked --release` and packaged reproducibly by `scripts/package-release.sh`, with a `SHA256SUMS` file. Each archive includes `LICENSE`, `README.md` and `THIRD-PARTY-LICENSES.html`, generated with `cargo-about` and including the notices of the C code bundled by `aws-lc-sys`. The Windows binary links the C runtime statically.
 
-[Unreleased]: https://github.com/jahau/api-response-profiler/compare/v0.1.0...HEAD
+[Unreleased]: https://github.com/jahau/api-response-profiler/compare/v0.2.0...HEAD
+[0.2.0]: https://github.com/jahau/api-response-profiler/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/jahau/api-response-profiler/releases/tag/v0.1.0
