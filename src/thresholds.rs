@@ -133,7 +133,7 @@ impl Thresholds {
 /// Relative change from `baseline` to `candidate` in percent; `None` when
 /// the baseline is zero.
 pub fn percent_change(baseline: f64, candidate: f64) -> Option<f64> {
-    (baseline != 0.0).then(|| (candidate - baseline) / baseline * 100.0)
+    (baseline != 0.0).then_some((candidate - baseline) / baseline * 100.0)
 }
 
 /// Whether `candidate` exceeds `baseline` by more than `limit_percent`
