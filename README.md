@@ -146,11 +146,11 @@ Each [release](https://github.com/jahau/api-response-profiler/releases) has bina
 
 | Platform | Archive |
 | --- | --- |
-| Linux x86-64 (glibc) | `api-response-profiler-0.1.0-linux-x64.tar.gz` |
-| macOS Apple silicon (arm64) | `api-response-profiler-0.1.0-macos-arm64.tar.gz` |
-| Windows x86-64 | `api-response-profiler-0.1.0-windows-x64.zip` |
+| Linux x86-64 (glibc) | `api-response-profiler-0.2.0-linux-x64.tar.gz` |
+| macOS Apple silicon (arm64) | `api-response-profiler-0.2.0-macos-arm64.tar.gz` |
+| Windows x86-64 | `api-response-profiler-0.2.0-windows-x64.zip` |
 
-Each archive contains a folder `api-response-profiler-0.1.0/` with the binary, `LICENSE`, this README and `THIRD-PARTY-LICENSES.html`, the licences and copyright notices of the Rust crates and bundled C code (AWS-LC) compiled into the binary. Check the download against `SHA256SUMS`, unpack it and put the binary on your `PATH`.
+Each archive contains a folder `api-response-profiler-0.2.0/` with the binary, `LICENSE`, this README and `THIRD-PARTY-LICENSES.html`, the licences and copyright notices of the Rust crates and bundled C code (AWS-LC) compiled into the binary. Check the download against `SHA256SUMS`, unpack it and put the binary on your `PATH`.
 
 In the directory that contains the archive and `SHA256SUMS`:
 
@@ -159,7 +159,7 @@ sha256sum --check --ignore-missing SHA256SUMS        # Linux
 shasum -a 256 --check --ignore-missing SHA256SUMS    # macOS
 ```
 
-On Windows (PowerShell), compare the output of `(Get-FileHash api-response-profiler-0.1.0-windows-x64.zip -Algorithm SHA256).Hash` with the line for that file in `SHA256SUMS` (Get-FileHash prints upper case; the comparison is case-insensitive).
+On Windows (PowerShell), compare the output of `(Get-FileHash api-response-profiler-0.2.0-windows-x64.zip -Algorithm SHA256).Hash` with the line for that file in `SHA256SUMS` (Get-FileHash prints upper case; the comparison is case-insensitive).
 
 The binaries are built by this repository's CI from the release commit (`cargo build --locked --release`) and are **not code-signed**. Windows SmartScreen may warn on first start. macOS marks downloaded files as quarantined and Gatekeeper refuses to open an unsigned binary; after verifying the checksum, remove the attribute:
 
@@ -174,7 +174,7 @@ The Linux binary needs a glibc-based distribution (not Alpine/musl). The Windows
 With Rust 1.88 or newer:
 
 ```console
-cargo install --locked --git https://github.com/jahau/api-response-profiler --tag v0.1.0
+cargo install --locked --git https://github.com/jahau/api-response-profiler --tag v0.2.0
 ```
 
 Leave out `--tag` to build the latest commit on `main`.
