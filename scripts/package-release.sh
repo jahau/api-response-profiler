@@ -21,6 +21,9 @@
 #   api-response-profiler-VERSION-windows-x64.zip
 #   SHA256SUMS
 #
+# SKIP_PLATFORMS, a space-separated list such as "macos-arm64", leaves archives out. It is for CI
+# while a runner is not available. Without it, a missing binary is an error, as a release needs.
+#
 # Each archive holds api-response-profiler-VERSION/ with the binary, LICENSE, README.md and
 # THIRD-PARTY-LICENSES.html. The archives are reproducible: entries are sorted, timestamps
 # fixed (1970-01-01 in tar, 1980-01-01 in zip), owner and group 0, modes 0755 for the binary
@@ -105,6 +108,15 @@ PLATFORMS = [
     ("macos-arm64", NAME, is_macho_arm64, "tar.gz"),
     ("windows-x64", NAME + ".exe", is_pe_x64, "zip"),
 ]
+
+skipped = os.environ.get("SKIP_PLATFORMS", "").split()
+for suffix in skipped:
+    if suffix not in [p[0] for p in PLATFORMS]:
+        fail(f"SKIP_PLATFORMS has an unknown platform: {suffix}")
+    print(f"skipped: {suffix}")
+PLATFORMS = [p for p in PLATFORMS if p[0] not in skipped]
+if not PLATFORMS:
+    fail("SKIP_PLATFORMS leaves nothing to package")
 
 
 def text_file(path):
