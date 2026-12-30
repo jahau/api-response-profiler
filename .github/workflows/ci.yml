@@ -30,9 +30,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # TEMPORARY: macOS is skipped while GitHub-hosted macOS runners are not being acquired.
-        # Restore: os: [ubuntu-latest, windows-latest, macos-latest]
-        os: [ubuntu-latest, windows-latest]
+        os: [ubuntu-latest, windows-latest, macos-latest]
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -82,11 +80,10 @@ jobs:
             asset: linux-x64
             target: x86_64-unknown-linux-gnu
             binary: api-response-profiler
-          # TEMPORARY: macOS is skipped while GitHub-hosted macOS runners are not being acquired.
-          # - os: macos-latest
-          #   asset: macos-arm64
-          #   target: aarch64-apple-darwin
-          #   binary: api-response-profiler
+          - os: macos-latest
+            asset: macos-arm64
+            target: aarch64-apple-darwin
+            binary: api-response-profiler
           - os: windows-latest
             asset: windows-x64
             target: x86_64-pc-windows-msvc
@@ -162,10 +159,6 @@ jobs:
     needs: [build, notices]
     runs-on: ubuntu-latest
     timeout-minutes: 10
-    env:
-      # TEMPORARY: macOS is skipped while GitHub-hosted macOS runners are not being acquired.
-      # Remove this with the skip: a release needs all three archives.
-      SKIP_PLATFORMS: macos-arm64
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -178,8 +171,7 @@ jobs:
       - name: Check the archives
         run: |
           version=$(sed -n 's/^version = "\([^"]*\)"$/\1/p' Cargo.toml | head -n 1)
-          # TEMPORARY: macOS is skipped while GitHub-hosted macOS runners are not being acquired.
-          # tar -tvzf "dist/api-response-profiler-$version-macos-arm64.tar.gz"
+          tar -tvzf "dist/api-response-profiler-$version-macos-arm64.tar.gz"
           unzip -Z "dist/api-response-profiler-$version-windows-x64.zip"
           mkdir extracted
           tar -xzf "dist/api-response-profiler-$version-linux-x64.tar.gz" -C extracted
